@@ -33,6 +33,32 @@ flowchart LR
 
 Architecture détaillée + schéma dimensionnel : **[docs/architecture.md](docs/architecture.md)**.
 
+## 🧭 Méthodologie : la démarche, étape par étape
+
+**1. Partir d'une question qui oblige à croiser des sources.** « Vend-on différemment quand il pleut ? » : ni la
+base de ventes ni l'API météo ne peut y répondre seule. Le besoin justifie l'entrepôt.
+
+**2. Choisir l'extraction selon la source.** La base PostgreSQL est attachée en lecture seule par DuckDB
+(`ATTACH … READ_ONLY`), sans export intermédiaire. La météo vient de l'archive Open-Meteo, sans clé, plafonnée à
+la date du jour moins quelques jours (l'archive ne couvre pas le futur). Le calendrier est généré, pour ne pas
+dépendre des jours où il y a eu des ventes.
+
+**3. Copier d'abord, transformer ensuite.** Tout atterrit tel quel dans `raw`, puis dbt construit `staging`
+(nettoyage, 6 vues) et `marts` (l'étoile). Recharger `raw` ne change aucune règle ; changer une règle ne demande
+pas de réinterroger les sources.
+
+**4. Mettre la météo dans la dimension date.** La météo est un attribut du jour : en la fusionnant dans
+`dim_date` (avec un indicateur « jour pluvieux » et des tranches de température), le croisement ventes × météo
+devient une simple jointure, sans table de faits supplémentaire.
+
+**5. Tester, orchestrer, rejouer.** 11 tests dbt (clés uniques, non nulles, jointures fait → dimensions), un flux
+Prefect `extract → dbt run → dbt test` avec relances, et une seule commande pour tout reconstruire.
+
+**Ce que j'ai écarté et pourquoi :** un serveur d'entrepôt (DuckDB, un simple fichier, suffit à ce volume), une
+table de faits météo séparée (la météo n'a qu'une valeur par jour). **Limite :** les ventes sont fictives (Faker,
+Projet 07), donc le croisement ventes × météo montre la méthode, pas un vrai effet ; la météo est celle de Paris
+pour toutes les ventes.
+
 ## ✨ Ce que le projet démontre
 
 - **Intégration multi-sources** : DB + API + généré, réunies dans un entrepôt.
